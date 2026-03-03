@@ -1,6 +1,20 @@
 # llm/__init__.py
 
-from .llm_client import LLMClient
-from .prompt_templates import PROMPT_TEMPLATES
+from .llm_client import LLMClient, call_llm
+from .prompts import (
+    ANALYST_PROMPT_TEMPLATE,
+    REFLECT_PROMPT_TEMPLATE,
+    MARKET_ANALYSIS_PROMPT,
+    RISK_ASSESSMENT_PROMPT,
+    PORTFOLIO_RECOMMENDATION_PROMPT,
+)
 
-__all__ = ["LLMClient", "PROMPT_TEMPLATES"]
+__all__ = [
+    "LLMClient",
+    "call_llm",
+    "ANALYST_PROMPT_TEMPLATE",
+    "REFLECT_PROMPT_TEMPLATE",
+    "MARKET_ANALYSIS_PROMPT",
+    "RISK_ASSESSMENT_PROMPT",
+    "PORTFOLIO_RECOMMENDATION_PROMPT",
+]

@@ -1,0 +1,11 @@
+# Miniconda3 environment for langgraph-agent
+# Create: conda env create -f environment.yml -p ./agent-venv
+# Activate: conda activate ./agent-venv
+# Install deps: pip install -r requirements.txt
+
+name: langgraph-agent
+channels:
+  - defaults
+dependencies:
+  - python=3.12
+  - pip

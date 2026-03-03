@@ -1,4 +1,9 @@
 # memory/__init__.py
-from .vector_store import VectorStore
+
+from .lightrag_manager import LightRAGManager
 from .session_memory import SessionMemory
-from .knowledge_base import KnowledgeBase
+
+__all__ = [
+    "LightRAGManager",
+    "SessionMemory",
+]

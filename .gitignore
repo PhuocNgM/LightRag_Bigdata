@@ -1,4 +1,7 @@
 .env
+.venv/
+venv/
+agent-venv/
 .vscode/settings.json
 .DS_Store
 __pycache__/

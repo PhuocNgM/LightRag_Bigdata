@@ -1,35 +1,56 @@
 # core/graph.py
-from langgraph.graph import StateGraph, END
-# Note: Assuming 'retriever_node' is the function name from the import below
-from core.retrieve_node import retriever_node 
-from core.state import AgentState
-from core.planner_node import planner_node
-from core.action_node import action_node
-from core.reflect_node import reflect_node
-from core.memory_node import memory_node
 
-def AgentGraph  () -> StateGraph:
+from langgraph.graph import StateGraph, END
+from core.state import AgentState
+from core.nodes import ingest_node, lightrag_node, analyst_node, reflect_node
+
+
+def build_agent_graph() -> StateGraph:
     """
-    Builds the LangGraph for the Agent, ensuring the RAG pipeline runs first.
+    Builds the LangGraph for the Financial Analysis Agent.
+    
+    Flow:
+    1. ingest_node: Ingest streaming news data into LightRAG
+    2. lightrag_node: Query LightRAG with hybrid mode
+    3. analyst_node: Deep financial analysis using LLM
+    4. reflect_node: Validate and refine the report
     """
     graph = StateGraph(AgentState)
-
-    # 1. Add all nodes
-    graph.add_node("retriever", retriever_node)
-    graph.add_node("planner", planner_node)
-    graph.add_node("action", action_node)
+    
+    graph.add_node("ingest", ingest_node)
+    graph.add_node("lightrag", lightrag_node)
+    graph.add_node("analyst", analyst_node)
     graph.add_node("reflect", reflect_node)
-    graph.add_node("memory", memory_node)
+    
+    graph.add_edge("ingest", "lightrag")
+    graph.add_edge("lightrag", "analyst")
+    graph.add_edge("analyst", "reflect")
+    graph.add_edge("reflect", END)
+    
+    graph.set_entry_point("ingest")
+    
+    return graph
 
-    # 2. Define Edges (The Flow)
-    # RAG must run before planning
-    graph.add_edge("retriever", "action") 
-    graph.add_edge("planner", "retriever")
-    graph.add_edge("action", "reflect")
-    graph.add_edge("reflect", "memory")
-    graph.add_edge("memory", END)
 
-    # 3. Set the Entry Point 
-    graph.set_entry_point("planner") 
-
+def build_query_only_graph() -> StateGraph:
+    """
+    Builds a simplified graph for query-only operations (no ingestion).
+    
+    Flow:
+    1. lightrag_node: Query LightRAG with hybrid mode
+    2. analyst_node: Deep financial analysis using LLM
+    3. reflect_node: Validate and refine the report
+    """
+    graph = StateGraph(AgentState)
+    
+    graph.add_node("lightrag", lightrag_node)
+    graph.add_node("analyst", analyst_node)
+    graph.add_node("reflect", reflect_node)
+    
+    graph.add_edge("lightrag", "analyst")
+    graph.add_edge("analyst", "reflect")
+    graph.add_edge("reflect", END)
+    
+    graph.set_entry_point("lightrag")
+    
     return graph
