@@ -98,6 +98,10 @@ class LightRAGManager:
     
     async def _initialize_rag_async(self):
         """Initialize LightRAG with MongoDB Graph Storage."""
+        # Ensure env vars required by lightrag's MongoGraphStorage are set
+        os.environ.setdefault("MONGO_URI", lightrag_config.MONGO_URI)
+        os.environ.setdefault("MONGO_DATABASE", lightrag_config.MONGO_DB_NAME)
+
         working_dir = lightrag_config.WORKING_DIR
         os.makedirs(working_dir, exist_ok=True)
         
@@ -123,17 +127,16 @@ class LightRAGManager:
             llm_model_func=llm_model_func,
             embedding_func=embedding_func_instance,
             graph_storage=lightrag_config.GRAPH_STORAGE,
-            max_async=lightrag_config.MAX_ASYNC_OPERATIONS,
-            max_tokens=lightrag_config.MAX_TOKENS,
+            llm_model_max_async=lightrag_config.MAX_ASYNC_OPERATIONS,
             chunk_token_size=lightrag_config.CHUNK_SIZE,
             chunk_overlap_token_size=lightrag_config.CHUNK_OVERLAP,
-            log_level="INFO",
+            log_level=None,  # deprecated; lightrag uses setup_logger
         )
         
         await self._rag.initialize_storages()
         self._initialized = True
         
-        print(f"✅ LightRAG initialized with {lightrag_config.GRAPH_STORAGE} at: {working_dir}")
+        print(f"LightRAG initialized with {lightrag_config.GRAPH_STORAGE} at: {working_dir}")
     
     def insert(self, content: str, metadata: Optional[Dict] = None) -> bool:
         """
@@ -180,8 +183,7 @@ class LightRAGManager:
             async def batch_insert():
                 for content in valid_contents:
                     await self._rag.ainsert(content)
-            
-            asyncio.run(batch_insert())
+            asyncio.run(batch_insert()) 
             return len(valid_contents)
             
         except Exception as e:

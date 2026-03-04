@@ -25,6 +25,7 @@ httpx==0.28.1
 idna==3.11
 jiter==0.13.0
 json_repair==0.58.2
+langgraph>=0.2.0
 kiwisolver==1.4.9
 lightrag-hku==1.4.10
 matplotlib==3.10.8

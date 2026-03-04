@@ -43,7 +43,7 @@ class TestStreamIngestion:
             contents = [item["content"] for item in sample_news_stream]
             
             start_time = time.time()
-            count = manager.insert_batch(contents)
+            count = manager.ainsert_batch(contents)
             elapsed = time.time() - start_time
             
             print(f"Inserted {count} items in {elapsed:.2f} seconds")
@@ -61,10 +61,10 @@ class TestStreamIngestion:
             manager = LightRAGManager()
             
             initial_content = "Initial financial report for Q1 2024."
-            manager.insert(initial_content)
+            manager.ainsert(initial_content)
             
             update_content = "Updated financial report with revised earnings."
-            result = manager.insert(update_content)
+            result = manager.ainsert(update_content)
             
             assert result is True
             
@@ -80,7 +80,7 @@ class TestStreamIngestion:
             ingested_count = 0
             
             for item in sample_news_stream:
-                result = manager.insert(
+                result = manager.ainsert(
                     item["content"],
                     metadata=item.get("metadata")
                 )
