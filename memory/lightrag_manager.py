@@ -1,13 +1,15 @@
 # memory/lightrag_manager.py
 
-"""
-Core LightRAG Manager with MongoDB Graph Storage.
-This is the central component for managing the RAG pipeline.
-"""
+"""Core LightRAG manager used as the main insertion and query abstraction."""
 
-import os
 import asyncio
-from typing import Optional, Dict, Any, List
+import concurrent.futures
+import inspect
+import json
+import logging
+import os
+import threading
+from typing import Any, Dict, List, Optional
 from config.settings import settings
 from config.lightrag_conf import lightrag_config
 
@@ -23,6 +25,9 @@ except ImportError:
     print("WARNING: lightrag-hku not installed. Install with: pip install lightrag-hku")
 
 
+LOGGER = logging.getLogger(__name__)
+
+
 class LightRAGManager:
     """
     Manages LightRAG instance with MongoDB Graph Storage.
@@ -31,6 +36,8 @@ class LightRAGManager:
     
     _instance: Optional["LightRAGManager"] = None
     _rag: Optional[Any] = None
+    _loop: Optional[asyncio.AbstractEventLoop] = None
+    _loop_thread: Optional[threading.Thread] = None
     
     def __new__(cls):
         if cls._instance is None:
@@ -45,8 +52,9 @@ class LightRAGManager:
             
         if not LIGHTRAG_AVAILABLE:
             raise ImportError("lightrag-hku package is required. Install with: pip install lightrag-hku")
-        
-        asyncio.run(self._initialize_rag_async())
+
+        self._ensure_loop()
+        self._run_coro(self._initialize_rag_async())
     
     @classmethod
     async def create_async(cls) -> "LightRAGManager":
@@ -63,35 +71,59 @@ class LightRAGManager:
         if cls._instance._rag is None:
             if not LIGHTRAG_AVAILABLE:
                 raise ImportError("lightrag-hku package is required.")
-            await cls._instance._initialize_rag_async()
+            cls._instance._ensure_loop()
+            await cls._instance._run_coro_async(cls._instance._initialize_rag_async())
         
         return cls._instance
-    
-    async def _get_embedding_dimension(self) -> int:
-        """Dynamically get embedding dimension from model."""
-        test_text = ["This is a test sentence."]
-        embedding = await openai_embed(
-            texts=test_text,
-            model=lightrag_config.EMBEDDING_MODEL,
-            api_key=settings.OPENAI_API_KEY
-        )
-        if isinstance(embedding, np.ndarray):
-            return embedding.shape[1]
-        return lightrag_config.EMBEDDING_DIM
+
+    @classmethod
+    def _ensure_loop(cls) -> None:
+        """Create a dedicated event loop for all LightRAG async operations."""
+
+        if cls._loop and cls._loop_thread and cls._loop_thread.is_alive():
+            return
+
+        loop = asyncio.new_event_loop()
+
+        def _run_loop() -> None:
+            asyncio.set_event_loop(loop)
+            loop.run_forever()
+
+        thread = threading.Thread(target=_run_loop, name="lightrag-loop", daemon=True)
+        thread.start()
+        cls._loop = loop
+        cls._loop_thread = thread
+
+    @classmethod
+    def _run_coro(cls, coro: Any) -> Any:
+        """Run a coroutine on the dedicated LightRAG event loop."""
+
+        if cls._loop is None:
+            raise RuntimeError("LightRAG event loop is not initialized")
+        future = asyncio.run_coroutine_threadsafe(coro, cls._loop)
+        return future.result()
+
+    @classmethod
+    async def _run_coro_async(cls, coro: Any) -> Any:
+        """Await a coroutine that executes on the dedicated LightRAG event loop."""
+
+        if cls._loop is None:
+            raise RuntimeError("LightRAG event loop is not initialized")
+        future = asyncio.run_coroutine_threadsafe(coro, cls._loop)
+        return await asyncio.wrap_future(future)
     
     async def _create_embedding_func(self) -> "EmbeddingFunc":
-        """Create EmbeddingFunc instance with dynamic dimension."""
-        embedding_dim = await self._get_embedding_dimension()
-        
+        """Create EmbeddingFunc using the configured embedding dimension."""
+
         async def _embed(texts: List[str]) -> np.ndarray:
             return await openai_embed(
                 texts=texts,
                 model=lightrag_config.EMBEDDING_MODEL,
                 api_key=settings.OPENAI_API_KEY
             )
-        
+
         return EmbeddingFunc(
-            embedding_dim=embedding_dim,
+            embedding_dim=lightrag_config.EMBEDDING_DIM,
             max_token_size=lightrag_config.EMBEDDING_MAX_TOKEN_SIZE,
             func=_embed,
         )
@@ -100,6 +132,8 @@ class LightRAGManager:
         """Initialize LightRAG with MongoDB Graph Storage."""
         working_dir = lightrag_config.WORKING_DIR
         os.makedirs(working_dir, exist_ok=True)
+        os.environ.setdefault("MONGO_URI", lightrag_config.MONGO_URI)
+        os.environ.setdefault("MONGO_DATABASE", lightrag_config.MONGO_DB_NAME)
         
         async def llm_model_func(
             prompt: str,
@@ -116,19 +150,46 @@ class LightRAGManager:
                 **kwargs
             )
         
-        embedding_func_instance = await self._create_embedding_func()
-        
-        self._rag = LightRAG(
-            working_dir=working_dir,
-            llm_model_func=llm_model_func,
-            embedding_func=embedding_func_instance,
-            graph_storage=lightrag_config.GRAPH_STORAGE,
-            max_async=lightrag_config.MAX_ASYNC_OPERATIONS,
-            max_tokens=lightrag_config.MAX_TOKENS,
-            chunk_token_size=lightrag_config.CHUNK_SIZE,
-            chunk_overlap_token_size=lightrag_config.CHUNK_OVERLAP,
-            log_level="INFO",
+        LOGGER.info(
+            "Initializing LightRAG with embedding model %s and configured dimension %s",
+            lightrag_config.EMBEDDING_MODEL,
+            lightrag_config.EMBEDDING_DIM,
         )
+        embedding_func_instance = await self._create_embedding_func()
+
+        rag_signature = inspect.signature(LightRAG.__init__)
+        available_params = rag_signature.parameters
+
+        rag_kwargs = {
+            "working_dir": working_dir,
+            "llm_model_func": llm_model_func,
+            "embedding_func": embedding_func_instance,
+            "chunk_token_size": lightrag_config.CHUNK_SIZE,
+            "chunk_overlap_token_size": lightrag_config.CHUNK_OVERLAP,
+            "log_level": "INFO",
+        }
+
+        if "graph_storage" in available_params:
+            rag_kwargs["graph_storage"] = lightrag_config.GRAPH_STORAGE
+
+        if "tiktoken_model_name" in available_params:
+            rag_kwargs["tiktoken_model_name"] = lightrag_config.TIKTOKEN_MODEL_NAME
+
+        if "max_total_tokens" in available_params:
+            rag_kwargs["max_total_tokens"] = lightrag_config.MAX_TOKENS
+        elif "max_tokens" in available_params:
+            rag_kwargs["max_tokens"] = lightrag_config.MAX_TOKENS
+
+        if "embedding_func_max_async" in available_params:
+            rag_kwargs["embedding_func_max_async"] = lightrag_config.MAX_ASYNC_OPERATIONS
+
+        if "llm_model_max_async" in available_params:
+            rag_kwargs["llm_model_max_async"] = lightrag_config.MAX_ASYNC_OPERATIONS
+
+        if "max_async" in available_params:
+            rag_kwargs["max_async"] = lightrag_config.MAX_ASYNC_OPERATIONS
+
+        self._rag = LightRAG(**rag_kwargs)
         
         await self._rag.initialize_storages()
         self._initialized = True
@@ -152,9 +213,9 @@ class LightRAGManager:
         
         try:
             if metadata:
-                content = f"[Metadata: {metadata}]\n{content}"
+                content = self._build_document_text(content, metadata)
             
-            asyncio.run(self._rag.ainsert(content))
+            self._run_coro(self._rag.ainsert(content))
             return True
             
         except Exception as e:
@@ -180,8 +241,8 @@ class LightRAGManager:
             async def batch_insert():
                 for content in valid_contents:
                     await self._rag.ainsert(content)
-            
-            asyncio.run(batch_insert())
+
+            self._run_coro(batch_insert())
             return len(valid_contents)
             
         except Exception as e:
@@ -217,7 +278,7 @@ class LightRAGManager:
                 max_token_for_local_context=lightrag_config.MAX_TOKEN_FOR_LOCAL_CONTEXT,
             )
             
-            result = asyncio.run(self._rag.aquery(query, param=param))
+            result = self._run_coro(self._rag.aquery(query, param=param))
             return result
             
         except Exception as e:
@@ -302,7 +363,7 @@ class LightRAGManager:
         
         try:
             if metadata:
-                content = f"[Metadata: {metadata}]\n{content}"
+                content = self._build_document_text(content, metadata)
             
             await self._rag.ainsert(content)
             return True
@@ -435,3 +496,10 @@ class LightRAGManager:
     def rag(self):
         """Access the underlying LightRAG instance."""
         return self._rag
+
+    @staticmethod
+    def _build_document_text(content: str, metadata: Dict[str, Any]) -> str:
+        """Serialize metadata into a stable document prefix for LightRAG."""
+
+        metadata_block = json.dumps(metadata, ensure_ascii=False, sort_keys=True)
+        return f"[Metadata]{metadata_block}\n[Content]\n{content}"

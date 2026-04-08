@@ -10,28 +10,46 @@ ANALYST_PROMPT_TEMPLATE = """You are a senior financial analyst specializing in 
 [USER QUERY]:
 {query}
 
+[DETECTED TEMPORAL FILTER]:
+{temporal_filter}
+
+[DETECTED TICKER FILTER]:
+{ticker_filter}
+
 [RETRIEVED CONTEXT FROM KNOWLEDGE BASE]:
 {context}
+
+[RETRIEVAL DEBUG]:
+{retrieval_debug}
 
 INSTRUCTIONS:
 1. Analyze the provided context thoroughly to address the user's query.
 2. Provide data-driven insights with specific numbers, percentages, and trends when available.
+3. Mention the applicable time window and ticker scope explicitly when they are present.
+4. Summarize trends over time when the context contains multiple dated items.
+5. Cite source metadata such as date, publisher, and URL when available in context.
 3. Structure your analysis with clear sections:
    - Executive Summary
    - Key Findings
    - Market Analysis (if applicable)
    - Risk Factors
    - Recommendations
-4. If data is insufficient, clearly state the limitations.
-5. Use professional financial terminology appropriately.
+6. If data is sparse or missing, clearly state the limitations.
+7. Use professional financial terminology appropriately.
 
 Provide your comprehensive financial analysis:"""
 
 
-REFLECT_PROMPT_TEMPLATE = """You are a senior financial compliance officer reviewing an analyst report.
+REFLECT_PROMPT_TEMPLATE = """You are a senior financial editor improving an analyst report for end-user delivery.
 
 [ORIGINAL QUERY]:
 {query}
+
+[DETECTED TEMPORAL FILTER]:
+{temporal_filter}
+
+[DETECTED TICKER FILTER]:
+{ticker_filter}
 
 [SOURCE CONTEXT]:
 {context}
@@ -42,16 +60,25 @@ REFLECT_PROMPT_TEMPLATE = """You are a senior financial compliance officer revie
 [PROCESSING HISTORY]:
 {progress}
 
-VALIDATION TASKS:
-1. ACCURACY CHECK: Verify all claims in the report are supported by the source context.
-2. COMPLETENESS: Ensure the report addresses all aspects of the original query.
-3. CONSISTENCY: Check for any contradictions or logical inconsistencies.
-4. RISK DISCLOSURE: Confirm all material risks are properly disclosed.
-5. COMPLIANCE: Ensure the report meets professional financial reporting standards.
+[RETRIEVAL DEBUG]:
+{retrieval_debug}
 
-If issues are found, provide a corrected version. If the report is accurate, confirm its validity.
+TASK:
+Rewrite the analyst report into a user-friendly final answer.
 
-Provide your validation assessment:"""
+REQUIREMENTS:
+1. Do not output a validation checklist, rubric, or audit notes.
+2. If the analyst report is weak or unsupported, correct it before answering.
+3. Keep the answer concise, direct, and readable.
+4. Respect the detected time window and ticker scope exactly.
+5. Mention source dates, publishers, or URLs when available.
+6. If evidence is sparse, say so briefly and honestly.
+7. Use a clean answer structure such as:
+   - Short summary
+   - Key points
+   - Limitations or risks
+
+Provide only the final polished answer for the user:"""
 
 
 MARKET_ANALYSIS_PROMPT = """You are a market analyst providing real-time market insights.

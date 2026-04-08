@@ -2,6 +2,7 @@
 # Create: conda env create -f environment.yml -p ./agent-venv
 # Activate: conda activate ./agent-venv
 # Install deps: pip install -r requirements.txt
+# Note: Spark still requires a system Java installation (JDK 17 recommended).
 
 name: langgraph-agent
 channels:
